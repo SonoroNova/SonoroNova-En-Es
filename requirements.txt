@@ -1,0 +1,34 @@
+# ── Core ML / inference ───────────────────────────────────────────────
+torch>=2.1.0
+torchaudio>=2.1.0
+transformers>=4.40.0
+accelerate>=0.27.0
+
+# ── TTT: MiLMMT (HuggingFace) ────────────────────────────────────────
+# translategemma + aya-expanse + TowerInstruct served via Ollama (no pip install needed)
+# MiLMMT loaded directly with transformers above
+
+# ── TTS ───────────────────────────────────────────────────────────────
+# kokoro: pip install kokoro
+# MeloTTS: pip install git+https://github.com/myshell-ai/MeloTTS.git
+# parler-tts: pip install git+https://github.com/huggingface/parler-tts.git
+# Piper: binary + ONNX model, see https://github.com/rhasspy/piper
+
+# ── Evaluation ────────────────────────────────────────────────────────
+sonar-space>=0.2.0
+unbabel-comet>=2.2.1
+whisperx>=3.1.1
+jiwer>=3.0.3
+onnxruntime>=1.17.0          # for DNSMOS sig_bak_ovr.onnx
+
+# ── Audio I/O ─────────────────────────────────────────────────────────
+soundfile>=0.12.1
+librosa>=0.10.1
+numpy>=1.24.0
+
+# ── SeamlessM4T baseline ──────────────────────────────────────────────
+# uses transformers (already above); torchaudio already above
+
+# ── Utilities ─────────────────────────────────────────────────────────
+tqdm>=4.66.0
+pandas>=2.0.0
