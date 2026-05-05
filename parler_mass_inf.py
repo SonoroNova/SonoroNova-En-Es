@@ -7,7 +7,7 @@ from parler_tts import ParlerTTSForConditionalGeneration
 from transformers import AutoTokenizer
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--dataset_root", type=str, default="/home/aakashd/exp/Final_eval")
+parser.add_argument("--dataset_root", type=str, default="Final_eval")
 args = parser.parse_args()
 
 # Paths

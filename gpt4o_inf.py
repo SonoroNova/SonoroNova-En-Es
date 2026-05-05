@@ -43,7 +43,7 @@ OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY", "")
 
 VOICE           = "alloy"   # alloy | echo | fable | onyx | nova | shimmer
 OUTPUT_FORMAT   = "pcm16"   # pcm16 required for streaming
-TEMPERATURE     = 0.3
+TEMPERATURE     = 0.1
 MAX_TOKENS      = 2048
 REQUEST_TIMEOUT = 180
 RETRY_LIMIT     = 3

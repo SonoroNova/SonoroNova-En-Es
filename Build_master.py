@@ -74,10 +74,10 @@ except ImportError:
 # ╔══════════════════════════════════════════════════════════╗
 # ║                       CONFIG                             ║
 # ╚══════════════════════════════════════════════════════════╝
-MANIFEST_PATH = "/Users/aakashdivakar/Downloads/Idea/Translation_Dataset/manifest_22khz.json"   # JSONL
-CHAPTERS_PATH = "/Users/aakashdivakar/Downloads/Idea/Translation_Dataset/chapters_22khz.json"   # JSONL
-SPEAKER_STATS   = "/Users/aakashdivakar/Downloads/Idea/Translation_Dataset/hifi_dataset/hifi_speaker_stats_final.csv"  # your CSV
-OUT_DIR         = Path("/Users/aakashdivakar/Downloads/Idea/Translation_Dataset/hifi_dataset/final_data")
+MANIFEST_PATH = "manifest_22khz.json"   # JSONL
+CHAPTERS_PATH = "chapters_22khz.json"   # JSONL
+SPEAKER_STATS   = "hifi_speaker_stats_final.csv"  # your CSV
+OUT_DIR         = Path("final_data")
 
 # ── speaker selection filters ────────────────────────────────
 MIN_UTTERANCES      = 150     # floor: speaker must have MORE than 50 clips (matches Excel >50)
@@ -85,12 +85,12 @@ MAX_UTTERANCES      = 500    # ceiling: exclude speakers with 500+ clips (matche
 MIN_TOTAL_MINUTES   = 15     # floor: speaker must have at least this much audio (matches Excel D>=900sec)
 MAX_UTTERANCE_CAP   = 500    # hard clip COUNT cap per speaker
 MAX_SPEAKER_MIN     = None   # hard clip DURATION cap per speaker in minutes (None = no limit)
-N_SPEAKERS          = 2500   # target speaker count to sample
+N_SPEAKERS          = 1500   # target speaker count to sample
 
 # ── utterance quality filters (applied per clip) ─────────────
 REQUIRE_SINGLE_SPEAKER = True   # skip multi-speaker utterances
 MIN_CLIP_SEC           = 3.0    # skip very short clips
-MAX_CLIP_SEC           = 30.0   # skip very long clips
+MAX_CLIP_SEC           = 20.0   # skip very long clips
 
 RANDOM_SEED = 42
 

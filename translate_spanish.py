@@ -9,16 +9,16 @@ import json
 from pathlib import Path
 
 # --- CONFIGURATION ---
-DATASET_ROOT     = Path("/home/aakashd/exp/Final_eval/")
+DATASET_ROOT     = Path("Final_eval/")
 DEFAULT_TXT_DIR  = DATASET_ROOT /"data/eng_txt"
 # DEFAULT_METADATA = DATASET_ROOT / "metadata_translaion.csv"
 OLLAMA_BASE_URL  = "http://localhost:11434"
 
 # Default list of models to evaluate if the user selects "all"
 DEFAULT_MODELS = [
-    # "translategemma:12b",
-    # "aya-expanse:8b",
-    # "Unbabel/TowerInstruct-7B-v0.2",
+    "translategemma:12b",
+    "aya-expanse:8b",
+    "Unbabel/TowerInstruct-7B-v0.2",
     "xiaomi-research/MiLMMT-46-12B-v0.1"
 ]
 

@@ -3,7 +3,7 @@ import subprocess
 from pathlib import Path
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--dataset_root", type=str, default="/home/aakashd/exp/Final_eval")
+parser.add_argument("--dataset_root", type=str, default="Final_eval")
 args = parser.parse_args()
 
 # Paths
@@ -12,7 +12,7 @@ TTS_OUTPUT_ROOT = DATASET_ROOT / "Piper_output"
 TTS_OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
 
 # Piper Model path
-MODEL_PATH = "/home/aakashd/exp/ondevicetranslation/translation_data/es_ES-sharvard-medium.onnx"
+MODEL_PATH = "es_ES-sharvard-medium.onnx"
 
 if not Path(MODEL_PATH).exists():
     raise FileNotFoundError(f"Model not found: {MODEL_PATH}")

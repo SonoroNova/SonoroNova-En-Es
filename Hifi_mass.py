@@ -73,10 +73,10 @@ except ImportError:
 # ║                       CONFIG                             ║
 # ╚══════════════════════════════════════════════════════════╝
 
-MANIFEST_PATH = "/Users/aakashdivakar/Downloads/Idea/Translation/manifest_22khz.json"   # JSONL
-CHAPTERS_PATH = "/Users/aakashdivakar/Downloads/Idea/Translation/chapters_22khz.json"   # JSONL
-MASTER_INDEX_PATH = "/Users/aakashdivakar/Downloads/Idea/Translation_Dataset/Final_data/master_index.json"  # from Build_master.py; set to None to scan manifest directly
-OUT_DIR       = "/Users/aakashdivakar/Downloads/Idea/Translation_Dataset/Only_eng_audio"  # Output dataset root
+MANIFEST_PATH = "manifest_22khz.json"   # JSONL
+CHAPTERS_PATH = "chapters_22khz.json"   # JSONL
+MASTER_INDEX_PATH = "master_index.json"  # from Build_master.py; set to None to scan manifest directly
+OUT_DIR       = "Only_eng_audio"  # Output dataset root
 
 N_SPEAKERS         = None         # how many speakers to sample PER SHARD (None = all eligible speakers)
 DOWNLOAD_ALL_CLIPS = True         # False → only CLIPS_PER_SPEAKER clips each
