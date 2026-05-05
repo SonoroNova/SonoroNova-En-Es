@@ -169,7 +169,7 @@ python validate_dataset.py --json-dir splits/ --root /workspace
 
 ## Compute
 
-All open-weight inference was run on RunPod with 3× NVIDIA RTX A6000 (48 GB VRAM) nodes in parallel. Cloud API baselines (Gemini, GPT-4o) were run via OpenRouter; total API spend was under $30.
+All open-weight inference was run on RunPod with 3× NVIDIA RTX A6000 (48 GB VRAM) nodes. Cloud API baselines (Gemini, GPT-4o) were run via OpenRouter; total API spend was under $200.
 
 ---
 
