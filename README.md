@@ -27,9 +27,9 @@ A synthetic English→Spanish speech-to-speech (S2S) translation dataset of **32
 
 ```
 SonoroNova-En-Es/
-├── Build_master.py      # Build master index from HiFiTTS-2 manifest
-├── Hifi_mass.py        # Source selection + quality filtering (Section 3.1)
-│
+├── Build_master.py            # Build master index from HiFiTTS-2 manifest
+├── Hifi_mass.py               # Source selection + quality filtering 
+├── download_eng_audio.py      # Download Source english audios 
 ├── translate_and_eval.py      # TTT: translategemma + MiLMMT (Ollama / HuggingFace) - For Final Data
 ├── translate_spanish.py       # TTT for all TTT used for Evaluation
 │
