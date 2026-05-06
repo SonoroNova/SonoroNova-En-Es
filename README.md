@@ -45,6 +45,7 @@ SonoroNova-En-Es/
 ├── eval_pipeline.py           # Evaluation: BLASER, COMETKiwi, DNSMOS, Whisper WER/CER
 ├── validate_pipeline.py       # Used for evaluation and creating CSV-based evaluation 
 ├── validate_dataset.py        # Pre-upload validation checks for dataset
+├── calculate_tier.py          # Assigns quality tiers (Gold/Silver/Bronze) per utterance from eval metrics
 │
 └── requirements.txt
 ```
