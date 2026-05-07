@@ -131,7 +131,13 @@ def milmmt_translate(text: str) -> str:
     model, tokenizer, device = load_milmmt()
     results = []
     for chunk in chunk_text(text):
-        prompt = f"Translate this from English to Spanish:\nEnglish: {chunk}\nSpanish:"
+        # prompt = f"Translate this from English to Spanish:\nEnglish: {chunk}\nSpanish:"
+        prompt = (
+            "You are a professional Spanish translator working on 19th-century literary text. "
+            "Translate ONLY the following English text to Spanish. "
+            "Output ONLY the Spanish translation, no explanations, no labels.\n\n"
+            f"English: {chunk}"
+        )
         inputs = tokenizer(prompt, add_special_tokens=False, return_tensors="pt").to(device)
         with torch.no_grad():
             outputs = model.generate(**inputs, max_new_tokens=512, temperature=0.1, do_sample=False)

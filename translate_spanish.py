@@ -80,6 +80,12 @@ def chunk_text(text, max_chars=4000):
 
 def call_ollama(model_name, text):
     prompt = f"Translate the following English text to Spanish. Output ONLY the Spanish translation, no explanations or quotes.\n\nEnglish: {text}"
+    prompt = (
+            "You are a professional Spanish translator working on 19th-century literary text. "
+            "Translate ONLY the following English text to Spanish. "
+            "Output ONLY the Spanish translation, no explanations, no labels.\n\n"
+            f"English: {text}"
+        )
     req_body = {
         "model": model_name,
         "prompt": prompt,
@@ -162,7 +168,13 @@ def call_hf(model_name, text, model, tokenizer, device):
         
     # 2. Handle Xiaomi MiLMMT (No chat template, raw completion)
     elif "MiLMMT" in model_name:
-        prompt = f"Translate this from English to Spanish:\nEnglish: {text}\nSpanish:"
+        # prompt = f"Translate this from English to Spanish:\nEnglish: {text}\nSpanish:"
+        prompt = (
+            "You are a professional Spanish translator working on 19th-century literary text. "
+            "Translate ONLY the following English text to Spanish. "
+            "Output ONLY the Spanish translation, no explanations, no labels.\n\n"
+            f"English: {text}"
+        )
         # MiLMMT docs specifically require add_special_tokens=False
         inputs = tokenizer(prompt, add_special_tokens=False, return_tensors="pt").to(device)
         
@@ -173,8 +185,13 @@ def call_hf(model_name, text, model, tokenizer, device):
             prompt = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
         except Exception:
             # If any other model lacks a chat template, fall back to raw text
-            prompt = f"Translate the following text from English to Spanish.\n\nEnglish: {text}\nSpanish:"
-            
+            # prompt = f"Translate the following text from English to Spanish.\n\nEnglish: {text}\nSpanish:"
+            prompt = (
+            "You are a professional Spanish translator working on 19th-century literary text. "
+            "Translate ONLY the following English text to Spanish. "
+            "Output ONLY the Spanish translation, no explanations, no labels.\n\n"
+            f"English: {text}"
+        )
         inputs = tokenizer(prompt, return_tensors="pt").to(device)
     
     # Generate the translation
