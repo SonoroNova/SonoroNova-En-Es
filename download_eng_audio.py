@@ -241,8 +241,13 @@ def main() -> int:
         with open(args.manifest, "r", encoding="utf-8") as f:
             entries = json.load(f)
         seg_data[args.manifest] = entries
+        # The released manifest already lists the target path for every clip,
+        # so select clips by whether the WAV exists under --out, not by whether
+        # the path field is empty (that would select almost nothing).
         for e in entries:
-            if e.get(audio_field(e)) is None:
+            rel = e.get(audio_field(e)) or f"data/eng_audio/{e['speaker_id']}/{e['id']}.wav"
+            dst = out_root / rel
+            if not (dst.exists() and dst.stat().st_size > 0):
                 needed_ids.add(str(e["id"]))
         print(f"Manifest       : {args.manifest}")
 
@@ -261,7 +266,7 @@ def main() -> int:
     print(f"Clips to fetch : {len(needed_ids):,}")
 
     if not needed_ids:
-        print("All eng_audio fields already populated — nothing to do.")
+        print("All English clips already exist under --out — nothing to do.")
         return 0
 
     # ── 2. look up offset / duration / URL in master_index ───────────────────

@@ -1,0 +1,28 @@
+statistic,value
+pool_utterances,350596
+pool_speakers,1315
+pool_hours,1017.1
+never_tiered,80
+tier4_removed,20752
+tier4_pct_of_tiered,5.9
+released_utterances,329764
+released_speakers,1315
+released_english_hours,961.3
+mean_source_duration_s,10.49
+voice melo (ES),162295
+voice kokoro (ef_dora),56395
+voice kokoro (em_alex),55695
+voice kokoro (em_santa),55379
+cascade translategemma:12b x kokoro,89297
+cascade translategemma:12b x melo,75453
+cascade xiaomi-research/MiLMMT-46-12B-v0.1 x kokoro,78172
+cascade xiaomi-research/MiLMMT-46-12B-v0.1 x melo,86842
+spanish_longer_pct (mean per-utterance ratio),3.3
+spanish_longer_pct kokoro,3.4
+spanish_longer_pct melo,3.2
+benchmark_utterances,1327
+benchmark_speakers,100
+benchmark_speakers_in_release,65
+benchmark_in_release,793
+benchmark_unseen_speakers,494
+benchmark_tier4,40

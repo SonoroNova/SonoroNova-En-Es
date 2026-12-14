@@ -1,0 +1,3 @@
+engine,n,mean_duration_s,mean_padding_pct,pct_under_one_window
+kokoro,167469,10.81,28.79,39.28
+melo,162295,10.59,28.26,42.92

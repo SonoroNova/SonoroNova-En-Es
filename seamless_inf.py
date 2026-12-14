@@ -1,365 +1,173 @@
 #!/usr/bin/env python3
 """
-seamless_s2st_inference.py
-===========================
-Step: S2ST baseline evaluation using SeamlessM4T-v2-large.
+seamless_inf.py
+===============
+SeamlessM4T-v2-large reference outputs on the 1,327 benchmark items (Finding 1).
 
-Reads master_index.json, runs English audio through SeamlessM4T-v2-large
-for direct Speech-to-Speech translation (EN→ES), saves the output audio,
-and writes results back into master_index.json under a dedicated field.
+The text-input run reads the same gold English transcripts as the cascades;
+--also-s2st adds the speech-input run from the English audio. Every output
+waveform is cut to its generated length (`waveform_lengths`) before saving:
+batched generation pads shorter outputs with trailing zeros, which lowers
+DNSMOS and changes the SONAR speech embedding.
 
-This produces your E2E cascade BASELINE for the NeurIPS paper —
-the result SeamlessM4T achieves in one shot vs your
-translate-gemma + Kokoro pipeline.
+Output, one folder per mode (t2st, s2st):
+  <out>/<mode>/index.json               [{id, speaker_id, text_en, text_es, ...}]
+  <out>/<mode>/es_audio/<spk>/<id>.wav  16 kHz mono
 
-Output per entry
-----------------
-  seamless_spa_audio : "seamless_s2st/2197/2197_0003.wav"
-  seamless_spa_text  : intermediate transcript (S2TT output, free)
-  seamless_wer       : WER of seamless output (via Whisper)
-  seamless_cer       : CER of seamless output
+Usage (GPU):
+  python seamless_inf.py --items eval/eval_results_Kokoro_output_translategemma_12b.csv \
+      --out seamless --also-s2st --eng-audio-dir data/eng_audio --batch-size 4
 
-Usage
------
-  pip install transformers torchaudio soundfile jiwer
-  python seamless_s2st_inference.py
-
-Notes
------
-  - Uses SeamlessM4Tv2ForSpeechToSpeech (dedicated S2ST sub-model)
-    which is faster and lighter than the full SeamlessM4Tv2Model.
-  - Also runs S2TT in the same forward pass for free text output.
-  - Resumable: skips entries where seamless_spa_audio is already set.
-  - Saves output as 16kHz mono WAV (model native sample rate).
+--items is any of the 16 benchmark CSVs; only its File and English_Source
+columns are read. A batch that runs out of memory is retried one item at a
+time. Score the outputs with seamless_score.py.
 """
 
-import json, os, re, time
+import argparse
+import json
 from pathlib import Path
 
-import torch
-import torchaudio
-import soundfile as sf
 import numpy as np
+import pandas as pd
+import soundfile as sf
+import torch
 
-try:
-    from tqdm import tqdm
-except ImportError:
-    def tqdm(it, **kw): return it
-
-# ╔══════════════════════════════════════════════════════════╗
-# ║                       CONFIG                             ║
-# ╚══════════════════════════════════════════════════════════╝
-# Using already-downloaded data from Final_eval directory
-ENG_AUDIO_DIR = Path("data/eng_audio")
-ENG_TEXT_DIR  = Path("data/eng_txt")
-OUT_DIR       = Path("data/output")
-SEAMLESS_DIR  = OUT_DIR / "seamless_s2st"   # output audio goes here
-INDEX_PATH    = OUT_DIR / "seamless_results.json"  # store results here
-
-MODEL_NAME    = "facebook/seamless-m4t-v2-large"
-SRC_LANG      = "eng"   # SeamlessM4T language code for English
-TGT_LANG      = "spa"   # SeamlessM4T language code for Spanish
-
-BATCH_SIZE    = 8        # clips per GPU batch — reduce if OOM
-SAVE_INTERVAL = 50       # flush results every N clips
-
-# WER evaluation — set to False to skip (saves time, Whisper not needed)
-RUN_WER_EVAL  = True
-WHISPER_MODEL = "large-v3"  # used for WER eval of seamless output
-# ════════════════════════════════════════════════════════════
+MODEL = "facebook/seamless-m4t-v2-large"
 
 
-# ── device setup ──────────────────────────────────────────────────────────────
-
-def get_device() -> torch.device:
-    if torch.cuda.is_available():
-        dev = torch.device("cuda")
-        props = torch.cuda.get_device_properties(0)
-        print(f"GPU: {props.name}  |  VRAM: {props.total_memory / 1e9:.1f} GB")
-    elif torch.backends.mps.is_available():
-        dev = torch.device("mps")
-        print("GPU: Apple MPS")
-    else:
-        dev = torch.device("cpu")
-        print("WARNING: No GPU found — running on CPU, will be very slow")
-    return dev
+def load_items(path: str) -> list[dict]:
+    df = pd.read_csv(path, usecols=["File", "English_Source"])
+    df = df.dropna().drop_duplicates("File")
+    return [{"id": r.File, "speaker_id": r.File.split("_")[0],
+             "text_en": str(r.English_Source).strip()} for r in df.itertuples()]
 
 
-# ── model loading ─────────────────────────────────────────────────────────────
-
-def load_seamless(device: torch.device):
-    """
-    Load the dedicated S2ST sub-model (lighter than full SeamlessM4Tv2Model).
-    Also returns the processor.
-    """
-    from transformers import AutoProcessor, SeamlessM4Tv2ForSpeechToSpeech
-
-    print(f"Loading {MODEL_NAME} ...")
-    processor = AutoProcessor.from_pretrained(MODEL_NAME)
-
-    # Use bfloat16 on GPU to halve VRAM usage — seamless supports it
-    dtype = torch.bfloat16 if device.type in ("cuda", "mps") else torch.float32
-    model = SeamlessM4Tv2ForSpeechToSpeech.from_pretrained(
-        MODEL_NAME,
-        torch_dtype=dtype,
-        device_map="auto" if device.type == "cuda" else None,
-    )
-    if device.type != "cuda":
-        model = model.to(device)
-
-    model.eval()
-    print(f"Model loaded  |  dtype={dtype}  |  device={device}")
-    return processor, model
+def eng_wav(eng_audio_dir: str, e: dict) -> Path:
+    return Path(eng_audio_dir) / e["speaker_id"] / f"{e['id']}.wav"
 
 
-def load_whisper(device: torch.device):
-    """Whisper for WER evaluation of SeamlessM4T output."""
-    import whisper
-    print(f"Loading Whisper {WHISPER_MODEL} for eval ...")
-    w = whisper.load_model(WHISPER_MODEL, device=str(device))
-    return w
+def trim(wave: torch.Tensor, lengths, i: int) -> np.ndarray:
+    w = wave[i].reshape(-1)
+    if lengths is None:
+        raise ValueError("Seamless did not return waveform_lengths; refusing to save padded output")
+    length = int(lengths[i])
+    if not 0 < length <= w.numel():
+        raise ValueError(f"Invalid waveform length {length} for {w.numel()} samples")
+    audio = w[:length].float().cpu().numpy()
+    if not np.isfinite(audio).all():
+        raise ValueError("Seamless produced nonfinite waveform samples")
+    return audio
 
-
-# ── audio helpers ─────────────────────────────────────────────────────────────
-
-def load_audio_16k(wav_path: Path) -> torch.Tensor:
-    """
-    Load audio, resample to 16 kHz, convert to mono.
-    Returns 1D float32 tensor.
-    """
-    waveform, sr = torchaudio.load(str(wav_path))
-    if sr != 16_000:
-        waveform = torchaudio.functional.resample(waveform, sr, 16_000)
-    if waveform.shape[0] > 1:
-        waveform = waveform.mean(dim=0, keepdim=True)
-    return waveform.squeeze(0)   # shape: (samples,)
-
-
-def save_wav(audio_np: np.ndarray, sample_rate: int, dst: Path):
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    sf.write(str(dst), audio_np, sample_rate)
-
-
-# ── WER / CER helpers ─────────────────────────────────────────────────────────
-
-def compute_wer_cer(reference: str, hypothesis: str) -> tuple[float, float]:
-    import jiwer
-    cleaner = jiwer.Compose([
-        jiwer.RemovePunctuation(),
-        jiwer.ToLowerCase(),
-        jiwer.Strip(),
-    ])
-    ref = cleaner(reference)
-    hyp = cleaner(hypothesis)
-    if not ref:
-        return 0.0, 0.0
-    wer = jiwer.wer(ref, hyp)
-    cer = jiwer.cer(ref, hyp)
-    return round(wer, 4), round(cer, 4)
-
-
-# ── inference ─────────────────────────────────────────────────────────────────
 
 @torch.inference_mode()
-def run_batch(
-    processor,
-    model,
-    waveforms: list[torch.Tensor],   # list of 1D float32 tensors at 16kHz
-    device: torch.device,
-) -> tuple[list[np.ndarray], list[str]]:
-    """
-    Run one batch through SeamlessM4T S2ST.
-    Returns:
-      audio_outputs : list of numpy arrays (translated speech)
-      text_outputs  : list of Spanish text strings (intermediate S2TT)
-    """
-    # Processor expects list of numpy arrays or list of tensors
-    # padding=True handles variable-length inputs within a batch
-    inputs = processor(
-        audios=[w.numpy() for w in waveforms],
-        sampling_rate=16_000,
-        return_tensors="pt",
-        padding=True,
-    ).to(device)
-
-    # Generate both speech tokens and text tokens in one pass
-    # return_intermediate_token_ids=True gives us the text for free
-    outputs = model.generate(
-        **inputs,
-        tgt_lang=TGT_LANG,
-        return_intermediate_token_ids=True,   # gives text output too
-        num_beams=5,
-        speech_do_sample=False,
-    )
-
-    # ── decode audio ─────────────────────────────────────────
-    # outputs[0] is the waveform tensor: (batch, 1, samples) or (batch, samples)
-    sr = model.config.sampling_rate   # typically 16000
-    speech_out = outputs.waveform     # shape (batch, 1, T) or (batch, T)
-    if speech_out.dim() == 3:
-        speech_out = speech_out.squeeze(1)   # → (batch, T)
-
-    audio_arrays = [
-        speech_out[i].cpu().float().numpy()
-        for i in range(speech_out.shape[0])
-    ]
-
-    # ── decode text ───────────────────────────────────────────
-    text_ids = outputs.sequences           # (batch, seq_len) integer token ids
-    texts = processor.batch_decode(text_ids, skip_special_tokens=True)
-
-    return audio_arrays, texts, sr
+def generate(model, processor, batch, mode, device, eng_audio_dir):
+    if mode == "t2st":
+        inputs = processor(text=[e["text_en"] for e in batch], src_lang="eng",
+                           return_tensors="pt", padding=True)
+    else:
+        import torchaudio  # resample only; soundfile reads, so no torchcodec needed
+        waves = []
+        for e in batch:
+            w, sr = sf.read(str(eng_wav(eng_audio_dir, e)), dtype="float32", always_2d=True)
+            w = torch.from_numpy(w.mean(1))
+            if sr != 16000:
+                w = torchaudio.functional.resample(w, sr, 16000)
+            waves.append(w.numpy())
+        inputs = processor(audios=waves, sampling_rate=16000,
+                           return_tensors="pt", padding=True)
+    inputs = {k: (v.to(device) if torch.is_tensor(v) else v) for k, v in inputs.items()}
+    if "input_features" in inputs:
+        inputs["input_features"] = inputs["input_features"].to(model.dtype)
+    out = model.generate(**inputs, tgt_lang="spa", return_intermediate_token_ids=True,
+                         num_beams=5, speech_do_sample=False)
+    texts = processor.batch_decode(out.sequences, skip_special_tokens=True)
+    lengths = getattr(out, "waveform_lengths", None)
+    return [(trim(out.waveform, lengths, i), out.waveform[i].numel()) for i in range(len(batch))], texts
 
 
-# ── main ──────────────────────────────────────────────────────────────────────
+def run(mode, items, model, processor, device, args):
+    root = Path(args.out) / mode
+    index_path = root / "index.json"
+    done = {e["id"]: e for e in json.loads(index_path.read_text())} if index_path.exists() else {}
+    todo = [e for e in items if e["id"] not in done]
+    print(f"[{mode}] {len(done)} done, {len(todo)} to go")
+    sr = model.config.sampling_rate
+    for b in range(0, len(todo), args.batch_size):
+        batch = todo[b: b + args.batch_size]
+        try:
+            waves, texts = generate(model, processor, batch, mode, device, args.eng_audio_dir)
+        except Exception as ex:  # fall back to one at a time (OOM, bad file)
+            print(f"  batch {b} failed ({ex}); retrying singly")
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            waves, texts = [], []
+            for e in batch:
+                try:
+                    w, t = generate(model, processor, [e], mode, device, args.eng_audio_dir)
+                    waves += w
+                    texts += t
+                except Exception as ex2:
+                    print(f"  skip {e['id']}: {ex2}")
+                    waves.append(None)
+                    texts.append(None)
+        for e, w, t in zip(batch, waves, texts):
+            if w is None or not t.strip():
+                continue
+            w, padded_samples = w
+            wav = root / "es_audio" / e["speaker_id"] / f"{e['id']}.wav"
+            wav.parent.mkdir(parents=True, exist_ok=True)
+            sf.write(str(wav), w, sr)
+            done[e["id"]] = {**e, "text_es": t.strip(), "seamless_input": mode,
+                             "waveform_samples": len(w), "padded_waveform_samples": padded_samples,
+                             "es_audio_duration": round(len(w) / sr, 3)}
+        if (b // args.batch_size) % 10 == 0 or b + args.batch_size >= len(todo):
+            index_path.parent.mkdir(parents=True, exist_ok=True)
+            temp = index_path.with_suffix(".tmp")
+            temp.write_text(json.dumps(list(done.values()), ensure_ascii=False, indent=1), encoding="utf-8")
+            temp.replace(index_path)
+            print(f"  [{mode}] {len(done)}/{len(items)} saved")
+    missing = len(items) - len(done)
+    print(f"[{mode}] finished: {len(done)} items, {missing} missing")
+    if missing:
+        raise RuntimeError(f"Incomplete {mode} output; rerun to retry the {missing} missing items")
+
 
 def main():
-    SEAMLESS_DIR.mkdir(parents=True, exist_ok=True)
+    p = argparse.ArgumentParser()
+    p.add_argument("--items")
+    p.add_argument("--out")
+    p.add_argument("--batch-size", type=int, default=8)
+    p.add_argument("--also-s2st", action="store_true")
+    p.add_argument("--eng-audio-dir", default="data/eng_audio")
+    p.add_argument("--model-path", type=Path, help="Load a previously downloaded checkpoint directory offline")
+    args = p.parse_args()
 
-    # ── scan existing audio files ─────────────────────────────
-    print(f"Scanning existing audio from {ENG_AUDIO_DIR} ...")
-    
-    entries = []
-    for wav_file in ENG_AUDIO_DIR.rglob("*.wav"):
-        speaker_id = wav_file.parent.name
-        stem = wav_file.stem
-        
-        # Corresponding text file
-        txt_file = ENG_TEXT_DIR / speaker_id / f"{stem}.txt"
-        if not txt_file.exists():
-            continue
-            
-        entries.append({
-            "id": stem,
-            "speaker_id": speaker_id,
-            "eng_audio": wav_file,
-            "eng_text": txt_file,
-            "seamless_spa_audio": None,
-            "seamless_spa_text": None,
-            "seamless_wer": None,
-            "seamless_cer": None,
-        })
-    
-    print(f"  Found {len(entries):,} audio+text pairs")
-    
-    # Load existing results if available
-    results_map = {}
-    if INDEX_PATH.exists():
-        print(f"Loading existing results from {INDEX_PATH} ...")
-        with open(INDEX_PATH, encoding="utf-8") as f:
-            existing = json.load(f)
-        results_map = {e["id"]: e for e in existing}
-    
-    # Filter to unprocessed entries
-    todo = [e for e in entries if e["id"] not in results_map]
-    print(f"  To process: {len(todo):,}  |  Already done: {len(results_map):,}")
+    if not (args.items and args.out):
+        p.error("--items and --out are required")
+    if args.batch_size < 1:
+        p.error("--batch-size must be positive")
 
-    if not todo:
-        print("Nothing to do — all entries already processed.")
-        return
+    items = load_items(args.items)
+    print(f"{len(items)} benchmark items")
+    if args.also_s2st:  # fail fast, before the 2.3B-parameter model loads
+        missing = [e["id"] for e in items if not eng_wav(args.eng_audio_dir, e).is_file()]
+        if missing:
+            raise SystemExit(f"--also-s2st: {len(missing)}/{len(items)} English clips missing under "
+                             f"{args.eng_audio_dir}/<speaker>/<id>.wav, e.g. {missing[:3]}. "
+                             "Fix the path or drop --also-s2st to run text input only.")
+        print(f"all {len(items)} English clips found")
 
-    # ── load models ───────────────────────────────────────────
-    device    = get_device()
-    processor, model = load_seamless(device)
-    whisper_model = load_whisper(device) if RUN_WER_EVAL else None
+    from transformers import AutoProcessor, SeamlessM4Tv2Model
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    dtype = torch.float16 if device.type == "cuda" else torch.float32
+    source = args.model_path if args.model_path is not None else MODEL
+    kwargs = {"local_files_only": args.model_path is not None}
+    processor = AutoProcessor.from_pretrained(source, **kwargs)
+    model = SeamlessM4Tv2Model.from_pretrained(source, torch_dtype=dtype, **kwargs).to(device).eval()
 
-    # ── batch inference ───────────────────────────────────────
-    processed = 0
-    errors    = 0
-
-    for batch_start in tqdm(range(0, len(todo), BATCH_SIZE),
-                             unit="batch", desc="SeamlessM4T S2ST"):
-        batch = todo[batch_start : batch_start + BATCH_SIZE]
-
-        # Load audio for batch
-        waveforms = []
-        valid_batch = []
-        for entry in batch:
-            try:
-                wf = load_audio_16k(entry["eng_audio"])
-                waveforms.append(wf)
-                valid_batch.append(entry)
-            except Exception as e:
-                print(f"\n  [load error] {entry['id']}: {e}")
-                errors += 1
-
-        if not waveforms:
-            continue
-
-        # Run inference
-        try:
-            audio_arrays, texts, sr = run_batch(
-                processor, model, waveforms, device)
-        except Exception as e:
-            print(f"\n  [inference error] batch {batch_start}: {e}")
-            errors += len(valid_batch)
-            continue
-
-        # Save outputs + store results
-        for entry, audio_np, spa_text in zip(valid_batch, audio_arrays, texts):
-            stem     = entry["id"]
-            spk_id   = entry["speaker_id"]
-            out_wav  = SEAMLESS_DIR / spk_id / f"{stem}.wav"
-
-            try:
-                save_wav(audio_np, sr, out_wav)
-            except Exception as e:
-                print(f"\n  [save error] {stem}: {e}")
-                errors += 1
-                continue
-
-            rel_path = str(out_wav.relative_to(OUT_DIR))
-            spa_text = spa_text.strip()
-
-            # Store result
-            result_entry = {
-                "id": stem,
-                "speaker_id": spk_id,
-                "eng_audio": str(entry["eng_audio"].relative_to(OUT_DIR)),
-                "eng_text": str(entry["eng_text"].relative_to(OUT_DIR)),
-                "seamless_spa_audio": rel_path,
-                "seamless_spa_text": spa_text,
-                "seamless_wer": None,
-                "seamless_cer": None,
-            }
-
-            # WER evaluation
-            if RUN_WER_EVAL and whisper_model:
-                try:
-                    # Transcribe seamless output with Whisper
-                    result = whisper_model.transcribe(
-                        str(out_wav), language="es")
-                    whisper_transcript = result["text"].strip()
-
-                    # Reference: our generated Spanish text
-                    eng_txt_content = entry["eng_text"].read_text(encoding="utf-8").strip()
-                    
-                    wer, cer = compute_wer_cer(spa_text, whisper_transcript)
-                    result_entry["seamless_wer"] = wer
-                    result_entry["seamless_cer"] = cer
-                except Exception as ex:
-                    print(f"\n  [wer error] {stem}: {ex}")
-
-            results_map[stem] = result_entry
-            processed += 1
-
-        # Periodic flush
-        if processed % SAVE_INTERVAL == 0:
-            _save_results(list(results_map.values()))
-            print(f"  Checkpoint saved ({processed:,} processed, {errors} errors)")
-
-    # Final save
-    _save_results(list(results_map.values()))
-
-    print(f"\n{'='*50}")
-    print(f"Done. Processed: {processed:,} | Errors: {errors}")
-    print(f"Output audio → {SEAMLESS_DIR}")
-    print(f"Results saved → {INDEX_PATH}")
-
-
-def _save_results(results: list[dict]):
-    with open(INDEX_PATH, "w", encoding="utf-8") as f:
-        json.dump(results, f, ensure_ascii=False, indent=2)
+    run("t2st", items, model, processor, device, args)
+    if args.also_s2st:
+        run("s2st", items, model, processor, device, args)
 
 
 if __name__ == "__main__":

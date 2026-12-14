@@ -1,0 +1,6 @@
+metric,n,converged,pct_TTT,pct_TTS,pct_interaction,pct_speaker,pct_utterance,pct_residual,ratio_TTS_over_TTT
+BLASER_TTS_Score,21232,True,0.32,29.07,0.05,9.14,33.05,28.37,90.8
+DNSMOS_OVRL,21228,True,0.09,9.65,0.17,0.25,14.25,75.59,107.2
+TTS_WER,21217,True,0.13,5.38,0.09,12.73,21.9,59.76,41.4
+TTS_CER,21228,True,0.17,6.6,0.15,1.17,14.45,77.46,38.8
+Compounded_COMETKiwi_Score,21229,True,0.61,9.53,0.08,15.46,40.59,33.72,15.6
