@@ -46,9 +46,12 @@ SonoroNova-En-Es/
 ├── eval_pipeline.py           # Evaluation: BLASER, COMETKiwi, DNSMOS, Whisper WER/CER
 ├── validate_pipeline.py       # Used for evaluation and creating CSV-based evaluation 
 ├── validate_dataset.py        # Pre-upload validation checks for dataset
-├── calculate_tier.py          # Assigns quality tiers (1-3) per utterance from eval metrics
+├── compounded_comet.py        # Compounded COMETKiwi: COMETKiwi on the Whisper transcript of the Spanish audio
+├── calculate_tier.py          # Assigns quality tiers 1-4 per utterance; Tier 4 is left out of the release
+├── remove_tier4.py            # Moves the Tier-4 audio and text files out of the dataset folder
 │
 ├── eval/                      # Per-utterance benchmark scores: 16 cascades x 1,327 utterances
+│   ├── benchmark_ids.csv      # The 1,327 benchmark IDs and their overlap with the release
 │   └── baselines/             # SeamlessM4T-v2 (text/speech input), GPT-4o-audio, Gemini 3.1 Pro
 ├── analysis/                  # Regenerates every table and figure in the paper
 ├── downstream/                # Direct S2S training study (Finding 5) and its predictions
@@ -142,6 +145,15 @@ python eval_pipeline.py \
 
 Flags can be mixed and matched. Text-only evals (`--eval-blaser`, `--eval-comet`) do not need `--spa-audio-dir`.
 
+```bash
+# Compounded COMETKiwi from the stored Whisper transcripts (text only, no audio needed)
+python compounded_comet.py --eval-dir eval --out-suffix _compounded --summary compounded_comet_summary.csv
+
+# Quality tiers for the full pool, then move the Tier-4 files out of the release
+python calculate_tier.py --json --input master_index.json --out tiers/
+python remove_tier4.py --paths tiers/*_tier4_paths.txt --root Final_data/ --dest Final_data_tier4/
+```
+
 ### Step 5 — Baselines
 
 ```bash
@@ -172,6 +184,7 @@ python validate_dataset.py --json-dir splits/ --root /workspace
 | Metric | What it measures | Script flag |
 |---|---|---|
 | COMETKiwi | Reference-free translation quality | `--eval-comet` |
+| Compounded COMETKiwi | COMETKiwi on the Whisper transcript of the Spanish audio | `compounded_comet.py` |
 | BLASER-T2T | Semantic similarity (text→text) | `--eval-blaser` |
 | BLASER-T2S | Semantic similarity (English text→Spanish speech) | `--eval-blaser` + audio |
 | DNSMOS OVRL | Perceptual audio quality | `--eval-dnsmos` |
