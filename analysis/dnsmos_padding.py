@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Padding exposure of the released DNSMOS scores, per TTS engine (Section 5, Inputs).
 
-The scorer (translation_data/validate_pipeline.py) averages DNSMOS over
+The scorer (validate_pipeline.py) averages DNSMOS over
 non-overlapping 9.01 s windows and zero-pads the last one, so part of each
 scored signal is silence. This measures that share from the clip durations.
 
